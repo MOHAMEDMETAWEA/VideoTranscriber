@@ -1,0 +1,2 @@
+Scratch space reserved for future use. Actual per-run temp audio chunks are
+written to the OS temp directory and deleted automatically during processing.

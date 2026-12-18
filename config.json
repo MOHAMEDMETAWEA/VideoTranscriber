@@ -1,0 +1,44 @@
+{
+  "model": "turbo",
+  "device": "auto",
+  "compute_type": "auto",
+  "language": null,
+  "beam_size": 1,
+  "batch_size": 16,
+  "vad_filter": true,
+  "vad_parameters": {
+    "min_silence_duration_ms": 400,
+    "speech_pad_ms": 500,
+    "threshold": 0.35
+  },
+  "condition_on_previous_text": false,
+  "repetition_penalty": 1.15,
+  "no_repeat_ngram_size": 3,
+  "no_speech_threshold": 0.5,
+  "compression_ratio_threshold": 2.4,
+  "log_prob_threshold": -0.5,
+  "temperature": 0.0,
+  "initial_prompt": "Huawei HCIA Datacom, Cisco CCNA, Network, Router, Switch, IP, VLAN, OSPF, BGP, Firewall, Packet, Frame, CLI, سيسكو، هواوي، شبكات، راوتر، سويتش، ليفل، بروفيشنال",
+  "task": "transcribe",
+  "word_timestamps": true,
+  "chunk_minutes": 15.0,
+  "chunk_overlap_seconds": 5.0,
+  "max_retries": 3,
+
+  "recursive": true,
+  "create_txt": true,
+  "create_srt": true,
+  "create_vtt": true,
+  "create_json": true,
+  "timestamps": true,
+
+  "media_extensions": [
+    ".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v",
+    ".mpeg", ".mpg", ".wmv", ".flv", ".3gp", ".ts", ".m2ts",
+    ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".wma"
+  ],
+
+  "output_dir": "transcripts",
+  "state_dir": "state",
+  "log_dir": "logs"
+}

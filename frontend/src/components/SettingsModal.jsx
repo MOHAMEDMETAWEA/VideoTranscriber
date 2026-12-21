@@ -26,8 +26,8 @@ export default function SettingsModal({ isOpen, onClose, config, onSaveConfig, l
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-xl glass-panel rounded-2xl border border-slate-700 shadow-2xl p-6 space-y-5 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn">
+      <div className="w-full max-w-xl glass-panel rounded-2xl border border-slate-700/80 shadow-2xl shadow-black/50 p-6 space-y-5 overflow-hidden">
         
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
@@ -35,7 +35,7 @@ export default function SettingsModal({ isOpen, onClose, config, onSaveConfig, l
             <Sliders className="w-5 h-5" />
             <h3 className="text-base font-bold text-white">{isAr ? 'إعدادات النظام المتقدمة' : 'Advanced Transcriber Settings'}</h3>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+          <button onClick={onClose} aria-label={isAr ? 'إغلاق' : 'Close'} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>

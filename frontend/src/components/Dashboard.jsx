@@ -118,8 +118,8 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
               <Cpu className="w-5 h-5 text-cyan-400" />
               <h2 className="text-base font-bold text-white">{isAr ? 'مواصفات عتاد الجهاز المكتشفة' : 'Hardware Specifications'}</h2>
             </div>
-            <span dir="ltr" className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-mono">
-              {hardware?.cuda_version ? (hardware.cuda_version.toString().toUpperCase().startsWith('CUDA') ? hardware.cuda_version : `CUDA: ${hardware.cuda_version}`) : 'CUDA: N/A'}
+            <span dir="ltr" className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 font-mono">
+              {hardware?.cuda_available ? 'CUDA Ready (1 GPU)' : (hardware?.cuda_version || 'CPU Mode')}
             </span>
           </div>
 
@@ -224,8 +224,8 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
                 </div>
 
                 <button
-                  onClick={onOpenStudio}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-300 font-medium border border-slate-700 transition-colors"
+                  onClick={() => onOpenStudio(t.folder_name)}
+                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-cyan-500/20 hover:text-cyan-300 text-slate-300 font-medium border border-slate-700 hover:border-cyan-500/40 transition-colors"
                 >
                   {isAr ? 'فتح' : 'Open'}
                 </button>

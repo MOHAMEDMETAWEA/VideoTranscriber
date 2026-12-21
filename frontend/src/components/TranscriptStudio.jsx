@@ -6,10 +6,10 @@ import {
 } from 'lucide-react';
 import MediaPlayerBar from './MediaPlayerBar';
 
-export default function TranscriptStudio({ transcripts, lang }) {
+export default function TranscriptStudio({ transcripts, initialFolder = '', lang }) {
   const isAr = lang === 'ar';
 
-  const [selectedFolder, setSelectedFolder] = useState(transcripts?.[0]?.folder_name || '');
+  const [selectedFolder, setSelectedFolder] = useState(initialFolder || transcripts?.[0]?.folder_name || '');
   const [selectedFileRel, setSelectedFileRel] = useState('');
   const [transcriptData, setTranscriptData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -46,6 +46,14 @@ export default function TranscriptStudio({ transcripts, lang }) {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Sync when Dashboard opens a specific folder
+  useEffect(() => {
+    if (initialFolder && initialFolder !== selectedFolder) {
+      setSelectedFolder(initialFolder);
+      setSelectedFileRel('');
+    }
+  }, [initialFolder]);
 
   // Select initial folder
   useEffect(() => {
@@ -225,10 +233,10 @@ export default function TranscriptStudio({ transcripts, lang }) {
 
           {/* Files List in Selected Folder */}
           <div className="workbench-panel p-3 rounded-xl space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-400 font-semibold uppercase tracking-wider pb-1 border-b border-slate-800/80">
-              <span>{isAr ? 'الملفات المكتملة' : 'Media Playlist'}</span>
-              <span className="text-[10px] text-slate-500 font-mono">
-                {currentFolderObj?.files?.filter(f => f.format === 'json')?.length || 0} items
+            <div className="flex items-center justify-between text-xs text-slate-400 font-semibold pb-1 border-b border-slate-800/80">
+              <span className={isAr ? 'font-sans' : 'uppercase tracking-wider'}>{isAr ? 'الملفات المكتملة' : 'Media Playlist'}</span>
+              <span dir="ltr" className="text-[10px] text-slate-500 font-mono">
+                {currentFolderObj?.files?.filter(f => f.format === 'json')?.length || 0} {isAr ? 'ملف' : 'items'}
               </span>
             </div>
 
@@ -279,18 +287,29 @@ export default function TranscriptStudio({ transcripts, lang }) {
             
             {/* Search Input */}
             <div className="relative flex-1 w-full">
-              <Search className="absolute right-2.5 top-2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              <Search className="absolute start-2.5 top-2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={isAr ? 'بحث سريع في النص... (Ctrl+F)' : 'Search in transcript...'}
-                className="w-full pl-3 pr-8 py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-blue-500 font-mono"
+                aria-label={isAr ? 'بحث سريع في النص' : 'Search in transcript'}
+                className={`w-full ps-8 ${searchQuery ? 'pe-24' : 'pe-3'} py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-cyan-500 transition-colors ${isAr ? 'font-sans' : 'font-mono'}`}
               />
               {searchQuery && (
-                <span className="absolute left-2.5 top-1.5 text-[10px] text-slate-400 font-mono">
-                  {filteredSegments.length} {isAr ? 'نتائج' : 'hits'}
-                </span>
+                <div className="absolute end-2 top-1.5 flex items-center gap-1.5">
+                  <span className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.2 rounded font-mono">
+                    {filteredSegments.length} {isAr ? 'نتيجة' : 'hits'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={isAr ? 'مسح البحث' : 'Clear search'}
+                    className="p-0.5 text-slate-400 hover:text-white rounded hover:bg-slate-800"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
               )}
             </div>
 
@@ -425,14 +444,16 @@ export default function TranscriptStudio({ transcripts, lang }) {
                   value={findText}
                   onChange={(e) => setFindText(e.target.value)}
                   placeholder={isAr ? 'الكلمة المراد تصحيحها (مثال: الطبيب)' : 'Find text...'}
-                  className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 font-mono text-xs focus:outline-none focus:border-purple-500"
+                  aria-label={isAr ? 'الكلمة المراد تصحيحها' : 'Find text'}
+                  className={`sm:col-span-5 px-3 py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-purple-500 ${isAr ? 'font-sans' : 'font-mono'}`}
                 />
                 <input
                   type="text"
                   value={replaceText}
                   onChange={(e) => setReplaceText(e.target.value)}
                   placeholder={isAr ? 'الكلمة البديلة الصحيحة (مثال: Topic)' : 'Replace with...'}
-                  className="sm:col-span-5 px-3 py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 font-mono text-xs focus:outline-none focus:border-purple-500"
+                  aria-label={isAr ? 'الكلمة البديلة الصحيحة' : 'Replace with'}
+                  className={`sm:col-span-5 px-3 py-1.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-purple-500 ${isAr ? 'font-sans' : 'font-mono'}`}
                 />
                 <button
                   onClick={handleReplaceAll}

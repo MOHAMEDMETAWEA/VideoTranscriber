@@ -16,7 +16,7 @@ export default function SidebarRail({
   const isAr = lang === 'ar';
 
   return (
-    <aside className="w-64 flex-shrink-0 flex flex-col justify-between border-r border-slate-800/80 bg-dark-950/95 h-screen sticky top-0 select-none z-30">
+    <aside className="w-64 flex-shrink-0 flex flex-col justify-between border-e border-slate-800/80 bg-dark-950/95 h-screen sticky top-0 select-none z-30">
       
       {/* Top Brand Header */}
       <div className="p-4 space-y-6">
@@ -24,17 +24,17 @@ export default function SidebarRail({
         {/* Brand Bar */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-md shadow-blue-500/20 text-sm">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center font-extrabold text-white shadow-md shadow-cyan-500/20 text-sm">
               VT
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
+              <div dir="ltr" className="flex items-center gap-1.5">
                 <span className="font-bold text-sm text-white tracking-tight">Transcriber</span>
-                <span className="text-[10px] uppercase font-mono px-1 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                <span className="text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
                   v2.0
                 </span>
               </div>
-              <span className="text-[10px] text-slate-400 block -mt-0.5">Whisper GPU Studio</span>
+              <span dir="ltr" className="text-[10px] text-slate-400 block -mt-0.5 text-start">Whisper GPU Studio</span>
             </div>
           </div>
 
@@ -126,14 +126,18 @@ export default function SidebarRail({
             <span className={`w-1.5 h-1.5 rounded-full ${hardware?.cuda_available ? 'bg-emerald-400 shadow-sm shadow-emerald-400' : 'bg-amber-400'}`}></span>
           </div>
 
-          {/* VRAM / Memory Bar */}
-          <div className="space-y-1">
+          {/* VRAM / Memory Status */}
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-              <span>{hardware?.cuda_available ? 'VRAM Memory' : 'CPU RAM'}</span>
-              <span dir="ltr">{hardware?.vram_gb ? `${hardware.vram_gb} GB` : `${hardware?.ram_gb || 16} GB`}</span>
+              <span>{hardware?.cuda_available ? 'CUDA VRAM' : 'CPU RAM'}</span>
+              <span dir="ltr" className="text-slate-200 font-semibold">{hardware?.vram_gb ? `${hardware.vram_gb} GB` : `${hardware?.ram_gb || 16} GB`}</span>
             </div>
-            <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-              <div className="h-full bg-blue-500 rounded-full w-[45%]"></div>
+            <div className="w-full h-1.5 bg-slate-800/80 rounded-full overflow-hidden">
+              <div className={`h-full rounded-full ${hardware?.cuda_available ? 'w-full bg-gradient-to-r from-blue-500 to-cyan-400 opacity-85' : 'w-full bg-amber-500/70'}`}></div>
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-slate-500">
+              <span>{hardware?.cuda_available ? (isAr ? 'تسريع GPU جاهز' : 'GPU Ready') : (isAr ? 'وضع المعالج' : 'CPU Mode')}</span>
+              <span dir="ltr" className="font-mono text-emerald-400/90">{hardware?.cuda_available ? 'ONLINE' : 'FALLBACK'}</span>
             </div>
           </div>
         </div>

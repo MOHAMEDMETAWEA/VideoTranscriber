@@ -8,6 +8,7 @@ import { Search, Sliders, Bell } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('transcribe');
+  const [studioFolder, setStudioFolder] = useState('');
   const [lang, setLang] = useState('ar');
   const [hardware, setHardware] = useState(null);
   const [config, setConfig] = useState(null);
@@ -140,11 +141,11 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
         
         {/* Top Slim Studio Header */}
-        <header className="h-12 border-b border-slate-800/80 px-6 flex items-center justify-between text-xs text-slate-400 bg-dark-950/60 backdrop-blur-md sticky top-0 z-20 select-none">
-          <div className="flex items-center gap-2 font-mono">
-            <span className="text-slate-300 font-semibold">VideoTranscriber</span>
-            <span>/</span>
-            <span className="text-blue-400 font-bold uppercase">
+        <header className="h-12 border-b border-slate-800/80 px-6 flex items-center justify-between text-xs text-slate-400 bg-dark-950/75 backdrop-blur-md sticky top-0 z-20 select-none">
+          <div className="flex items-center gap-2">
+            <span dir="ltr" className="text-slate-300 font-semibold font-mono tracking-tight">VideoTranscriber</span>
+            <span className="text-slate-600">/</span>
+            <span className={`text-cyan-400 font-bold ${isAr ? 'font-sans text-xs' : 'font-mono uppercase tracking-wider text-[11px]'}`}>
               {activeTab === 'transcribe' ? (isAr ? 'قائمة المعالجة' : 'Batch Queue') :
                activeTab === 'studio' ? (isAr ? 'استوديو النصوص' : 'Transcript Workbench') :
                (isAr ? 'مؤشرات النظام' : 'Telemetry & Stats')}
@@ -153,16 +154,17 @@ export default function App() {
 
           <div className="flex items-center gap-3">
             {jobProgress?.active && (
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[11px] font-mono animate-pulse">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                <span>Active Inference: {jobProgress.total_percent}%</span>
+              <div dir="ltr" className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-[11px] font-mono shadow-sm shadow-cyan-500/10">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-dotBlink"></span>
+                <span>Active: {jobProgress.total_percent}%</span>
               </div>
             )}
 
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200"
+              className="p-1.5 rounded-lg hover:bg-slate-800/80 text-slate-400 hover:text-cyan-300 border border-transparent hover:border-slate-700/70 transition-colors"
               title={isAr ? 'الإعدادات المتقدمة' : 'Engine Settings'}
+              aria-label={isAr ? 'الإعدادات المتقدمة' : 'Engine Settings'}
             >
               <Sliders className="w-3.5 h-3.5" />
             </button>
@@ -185,6 +187,7 @@ export default function App() {
           {activeTab === 'studio' && (
             <TranscriptStudio
               transcripts={transcripts}
+              initialFolder={studioFolder}
               lang={lang}
             />
           )}
@@ -196,7 +199,12 @@ export default function App() {
               transcripts={transcripts}
               lang={lang}
               onStartNew={() => setActiveTab('transcribe')}
-              onOpenStudio={() => setActiveTab('studio')}
+              onOpenStudio={(folderName) => {
+                if (typeof folderName === 'string' && folderName) {
+                  setStudioFolder(folderName);
+                }
+                setActiveTab('studio');
+              }}
             />
           )}
         </main>

@@ -2,8 +2,30 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Play, Square, RefreshCw, Folder, FileVideo, HardDrive, 
   Cpu, Terminal, AlertCircle, CheckCircle2, Sliders, ChevronDown, 
-  Check, Clock, Zap, Timer, MessageSquare, X, UploadCloud, Info, Sparkles
+  Check, Copy, Clock, Zap, Timer, MessageSquare, X, UploadCloud, Info, Sparkles, Youtube
 } from 'lucide-react';
+
+function renderLogLine(log) {
+  const match = log.match(/^(\[\d{2}:\d{2}:\d{2}\])\s*(.*)$/);
+  const ts = match ? match[1] : null;
+  const body = match ? match[2] : log;
+  let bodyClass = 'text-slate-300';
+  if (/\[FAILED\]|❌|ERROR|Traceback|Exception/i.test(body)) {
+    bodyClass = 'text-rose-400';
+  } else if (/\[OK\]|✅|Finished|All processing finished/i.test(body)) {
+    bodyClass = 'text-emerald-400';
+  } else if (/Cancel|⏹|⚠️|WARN|rate-limit/i.test(body)) {
+    bodyClass = 'text-amber-300';
+  } else if (/OCR|on-screen|Model loaded|cuda|Resolved|Scanning/i.test(body)) {
+    bodyClass = 'text-cyan-300';
+  }
+  return (
+    <>
+      {ts && <span className="text-slate-500 select-none me-1.5">{ts}</span>}
+      <span className={bodyClass}>{body}</span>
+    </>
+  );
+}
 
 function formatEta(seconds) {
   if (!seconds || seconds <= 0) return '--:--';
@@ -83,6 +105,17 @@ export default function TranscribeHub({
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
+
+  const isYouTubeInput = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(inputPath.trim());
+
+  const handleCopyLogs = () => {
+    const text = (jobProgress?.logs || []).join('\n');
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedLogs(true);
+    setTimeout(() => setCopiedLogs(false), 1800);
+  };
 
   useEffect(() => {
     if (config?.initial_prompt !== undefined && !initialPrompt) {
@@ -194,20 +227,36 @@ export default function TranscribeHub({
             <div className="relative flex-1">
               <input
                 type="text"
+                dir="ltr"
                 disabled={isRunning}
                 value={inputPath}
                 onChange={(e) => setInputPath(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={isAr ? 'مسار مجلد أو ملف، أو لينك يوتيوب (فيديو أو بلاي ليست)' : 'Folder or media path, or a YouTube link (video or playlist)'}
-                className="w-full pl-3 pr-9 py-2.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 transition-all disabled:opacity-50"
+                aria-label={isAr ? 'مسار المجلد أو رابط يوتيوب' : 'Folder path or YouTube URL'}
+                className={`w-full ps-9 ${inputPath ? 'pe-9' : 'pe-3'} py-2.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-sm font-mono focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/25 transition-all disabled:opacity-50`}
               />
-              <Folder className="absolute right-3 top-3 w-4 h-4 text-slate-500 pointer-events-none" />
+              {isYouTubeInput ? (
+                <Youtube className="absolute start-3 top-3 w-4 h-4 text-rose-400 pointer-events-none" />
+              ) : (
+                <Folder className="absolute start-3 top-3 w-4 h-4 text-slate-500 pointer-events-none" />
+              )}
+              {inputPath && !isRunning && (
+                <button
+                  type="button"
+                  onClick={() => { setInputPath(''); setScanError(null); }}
+                  aria-label={isAr ? 'مسح المسار' : 'Clear path'}
+                  className="absolute end-2.5 top-2.5 p-0.5 rounded text-slate-500 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <button
               onClick={handleScan}
               disabled={isRunning || !inputPath.trim() || isScanning}
-              className="px-4 py-2.5 rounded-lg bg-dark-950 hover:bg-slate-800 text-slate-200 border border-slate-800 text-xs font-semibold font-mono flex items-center justify-center gap-2 whitespace-nowrap transition-all disabled:opacity-40 active:scale-[0.98]"
+              className={`px-4 py-2.5 rounded-lg bg-dark-950 hover:bg-slate-800 text-slate-200 border border-slate-800 hover:border-slate-700 text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap transition-all disabled:opacity-40 active:scale-[0.98] ${isAr ? 'font-sans' : 'font-mono'}`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin text-cyan-400' : 'text-blue-400'}`} />
               <span>{isAr ? 'فحص الملفات' : 'Scan'}</span>
@@ -217,7 +266,7 @@ export default function TranscribeHub({
             {isRunning ? (
               <button
                 onClick={onCancelJob}
-                className="px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold font-mono flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 transition-all active:scale-[0.98]"
+                className={`px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 transition-all active:scale-[0.98] ${isAr ? 'font-sans' : 'font-mono'}`}
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>{isAr ? 'إيقاف' : 'Stop'}</span>
@@ -226,7 +275,7 @@ export default function TranscribeHub({
               <button
                 onClick={handleStart}
                 disabled={!inputPath.trim()}
-                className="px-6 py-2.5 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-40 disabled:hover:from-blue-600 disabled:hover:to-cyan-600 text-white text-xs font-bold font-mono flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition-all active:scale-[0.98]"
+                className={`px-6 py-2.5 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 disabled:opacity-40 disabled:hover:from-blue-600 disabled:hover:to-cyan-600 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 transition-all active:scale-[0.98] ${isAr ? 'font-sans' : 'font-mono'}`}
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>{isAr ? 'بدء التحويل' : 'Start Transcription'}</span>
@@ -253,18 +302,18 @@ export default function TranscribeHub({
         )}
 
         {/* Dense Parameters Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3 border-t border-slate-800/60 text-xs font-mono">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3 border-t border-slate-800/60 text-xs">
           
           {/* Model */}
           <div>
-            <label className="block text-[10px] text-slate-500 uppercase tracking-wider mb-1.5 font-semibold">
+            <label className="block text-[10px] text-slate-400 uppercase tracking-wider mb-1.5 font-semibold">
               {isAr ? 'النموذج' : 'Model'}
             </label>
             <select
               disabled={isRunning}
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              className="w-full px-2.5 py-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-200 text-xs focus:outline-none focus:border-blue-500 transition-colors disabled:opacity-50"
+              className="w-full px-2.5 py-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-200 text-xs font-mono focus:outline-none focus:border-cyan-500 transition-colors disabled:opacity-50"
             >
               <option value="turbo">turbo ⚡ 10x realtime</option>
               <option value="large-v3">large-v3 🎯 max accuracy</option>
@@ -425,27 +474,40 @@ export default function TranscribeHub({
         
         {/* ── Media Queue Table (7 cols) ── */}
         <div className="lg:col-span-7 workbench-panel rounded-xl p-4 space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-800/60 text-xs font-mono text-slate-400">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-800/60 text-xs text-slate-400">
             <div className="flex items-center gap-2">
-              <FileVideo className="w-4 h-4 text-blue-400" />
-              <span className="font-semibold text-slate-200 uppercase tracking-wider">
+              {scanResult?.is_url ? (
+                <Youtube className="w-4 h-4 text-rose-400" />
+              ) : (
+                <FileVideo className="w-4 h-4 text-cyan-400" />
+              )}
+              <span className={`font-semibold text-slate-200 ${isAr ? 'font-sans' : 'uppercase tracking-wider'}`}>
                 {isAr ? 'ملفات الوسائط' : 'Media Files'}
               </span>
+              {scanResult && (
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono border ${
+                  scanResult.is_url
+                    ? 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                    : 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25'
+                }`}>
+                  {scanResult.is_url ? 'YOUTUBE' : 'LOCAL'}
+                </span>
+              )}
             </div>
-            <span className="text-slate-500">
+            <span className="text-slate-400 text-[11px]" dir="ltr">
               {scanResult
                 ? (scanResult.is_url
-                    ? `${scanResult.title || ''} • ${scanResult.count} ${isAr ? 'فيديو' : 'videos'} • ${scanResult.total_duration || ''}`
+                    ? `${scanResult.count} videos • ${scanResult.total_duration || ''}`
                     : `${scanResult.count} files • ${scanResult.total_size_mb} MB`)
                 : (isAr ? 'جاهز للفحص' : 'Ready to scan')}
             </span>
           </div>
 
-          <div className="max-h-[420px] overflow-y-auto font-mono text-xs">
+          <div className="max-h-[420px] overflow-y-auto text-xs">
             {scanResult && scanResult.files?.length > 0 ? (
               <table className="w-full divide-y divide-slate-800/40">
-                <thead className="sticky top-0 bg-dark-950/90 backdrop-blur-sm z-10">
-                  <tr className="text-[10px] text-slate-500 uppercase">
+                <thead className="sticky top-0 bg-dark-950/95 backdrop-blur-sm z-10">
+                  <tr className={`text-[10px] text-slate-500 ${isAr ? 'font-sans' : 'uppercase font-mono'}`}>
                     <th className="py-2 text-start w-8">#</th>
                     <th className="py-2 text-start">{isAr ? 'اسم الملف' : 'File Name'}</th>
                     <th className="py-2 text-end w-24">
@@ -456,11 +518,11 @@ export default function TranscribeHub({
                 <tbody className="divide-y divide-slate-800/30 text-slate-300">
                   {scanResult.files.map((file, idx) => (
                     <tr key={idx} className="workbench-row-hover">
-                      <td className="py-2 text-start text-slate-500 text-[11px]">{idx + 1}</td>
-                      <td className="py-2 text-start truncate max-w-[320px] text-slate-200" title={file.relative_path}>
+                      <td className="py-2 text-start text-slate-500 text-[11px] font-mono">{idx + 1}</td>
+                      <td className="py-2 text-start truncate max-w-[320px] text-slate-200 font-mono text-[11.5px]" title={file.relative_path}>
                         {file.relative_path}
                       </td>
-                      <td dir="ltr" className="py-2 text-end text-slate-400 text-[11px] whitespace-nowrap">
+                      <td dir="ltr" className="py-2 text-end text-slate-400 text-[11px] font-mono whitespace-nowrap">
                         {scanResult.is_url ? (file.duration || '—') : `${file.size_mb} MB`}
                       </td>
                     </tr>
@@ -468,12 +530,12 @@ export default function TranscribeHub({
                 </tbody>
               </table>
             ) : (
-              <div className="flex flex-col items-center justify-center py-16 text-slate-500 text-xs font-mono space-y-3">
+              <div className="flex flex-col items-center justify-center py-16 text-slate-500 text-xs space-y-3">
                 <Folder className="w-10 h-10 text-slate-700" strokeWidth={1} />
                 <p className="text-center max-w-xs leading-relaxed">
                   {isAr
-                    ? 'أدخل مسار مجلد واضغط "فحص الملفات" أو اسحب المجلد هنا لمعاينة قائمة الفيديوهات.'
-                    : 'Enter a folder path above and click "Scan" or drop a folder to discover media files.'}
+                    ? 'أدخل مسار مجلد أو رابط يوتيوب واضغط "فحص الملفات" لمعاينة قائمة الفيديوهات.'
+                    : 'Enter a folder path or YouTube URL above and click "Scan" to preview media files.'}
                 </p>
               </div>
             )}
@@ -484,16 +546,16 @@ export default function TranscribeHub({
         <div className="lg:col-span-5 space-y-4">
           
           {/* Status + Progress Card */}
-          <div className="workbench-panel p-4 rounded-xl space-y-4 font-mono">
+          <div className="workbench-panel p-4 rounded-xl space-y-4">
             {/* Status Header */}
             <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-800/60">
               <div className="flex items-center gap-2">
                 <span className={`text-base ${statusInfo.color}`}>{statusInfo.icon}</span>
-                <span className="text-slate-300 font-semibold">
+                <span className="text-slate-200 font-semibold">
                   {isAr ? statusInfo.labelAr : statusInfo.label}
                 </span>
               </div>
-              <span className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${statusInfo.bg}`}>
+              <span dir="ltr" className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border ${statusInfo.bg}`}>
                 {statusKey.toUpperCase()}
               </span>
             </div>
@@ -562,33 +624,46 @@ export default function TranscribeHub({
           </div>
 
           {/* Realtime Log Console */}
-          <div className="workbench-panel p-3 rounded-xl space-y-2 font-mono">
+          <div className="workbench-panel p-3 rounded-xl space-y-2">
             <div className="flex items-center justify-between text-[11px] text-slate-400 pb-1.5 border-b border-slate-800/60">
               <div className="flex items-center gap-1.5">
-                <Terminal className="w-3 h-3 text-cyan-400" />
-                <span>{isAr ? 'سجل العمليات' : 'Live Output'}</span>
+                <Terminal className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="font-semibold text-slate-300">{isAr ? 'سجل العمليات' : 'Live Output'}</span>
               </div>
-              {isRunning && (
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-dotBlink" />
-                  <span className="text-[10px] text-cyan-400">LIVE</span>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {isRunning && (
+                  <div dir="ltr" className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/25">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-dotBlink" />
+                    <span className="text-[9px] font-mono font-bold text-cyan-300">LIVE</span>
+                  </div>
+                )}
+                {jobProgress?.logs?.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleCopyLogs}
+                    title={isAr ? 'نسخ السجل' : 'Copy logs'}
+                    aria-label={isAr ? 'نسخ السجل' : 'Copy logs'}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-cyan-300 transition-colors"
+                  >
+                    {copiedLogs ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div 
               ref={logEndRef}
               dir="ltr"
-              className="h-48 overflow-y-auto text-[11px] text-left text-slate-300 space-y-0.5 p-2 rounded-lg bg-dark-950 border border-slate-800/40 select-text"
+              className="h-48 overflow-y-auto text-[11px] text-left text-slate-300 space-y-0.5 p-2.5 rounded-lg bg-dark-950 border border-slate-800/60 select-text font-mono"
             >
               {jobProgress?.logs && jobProgress.logs.length > 0 ? (
                 jobProgress.logs.map((log, idx) => (
-                  <div key={idx} className="log-line leading-tight break-words text-slate-300">
-                    {log}
+                  <div key={idx} className="log-line leading-relaxed break-words">
+                    {renderLogLine(log)}
                   </div>
                 ))
               ) : (
-                <div className="flex flex-col items-center justify-center h-full text-slate-600 text-xs space-y-2">
+                <div className="flex flex-col items-center justify-center h-full text-slate-600 text-xs font-sans space-y-2">
                   <Terminal className="w-6 h-6 text-slate-700" strokeWidth={1} />
                   <span>{isAr ? 'السجل فارغ — ابدأ عملية لمشاهدة الأحداث' : 'Waiting for output...'}</span>
                 </div>

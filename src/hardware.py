@@ -85,7 +85,7 @@ def _detect_gpu_name_and_vram() -> tuple[str | None, int | None]:
                 "--format=csv,noheader,nounits",
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=5,
         )
         if out.returncode == 0 and out.stdout.strip():

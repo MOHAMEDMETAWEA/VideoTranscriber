@@ -1,20 +1,19 @@
-# Core transcription engine
+# Core transcription engine (pulls ctranslate2, tokenizers, av, onnxruntime)
 faster-whisper>=1.1.0
 ctranslate2>=4.5.0
 
-# Progress display
-tqdm>=4.66
-
-# Optional: enables RAM reporting in hardware detection.
-# The app runs fine without it (RAM simply won't be reported).
-psutil>=5.9
-
-# Testing
-pytest>=7.4
-
-# Web API & Server
+# Web API & studio server
 fastapi>=0.115.0
 uvicorn>=0.32.0
 sse-starlette>=2.1.0
 python-multipart>=0.0.12
+pydantic>=2.0
 
+# YouTube links (playlist expansion, captions, media download)
+yt-dlp>=2025.1.1
+
+# RAM reporting in hardware detection (the app runs without it)
+psutil>=5.9
+
+# Testing
+pytest>=7.4

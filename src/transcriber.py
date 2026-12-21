@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Callable, Optional
@@ -30,6 +31,10 @@ class TranscriptionError(RuntimeError):
 
 class ModelLoadError(RuntimeError):
     """Raised when the Whisper model itself cannot be loaded."""
+
+
+class _RetryOnCpu(RuntimeError):
+    """Internal signal: the GPU ran out of memory, retry this chunk on CPU."""
 
 
 _OOM_MARKERS = ("out of memory", "cuda error", "cudnn", "cublas", "resource exhausted")
@@ -58,13 +63,18 @@ class Transcriber:
         device: str,
         compute_type: str,
         state_dir: Optional[Path] = None,
+        use_checkpoints: bool = True,
     ):
+        # --force sets use_checkpoints=False: resuming saved chunks would hand
+        # back the very result the user asked to throw away.
+        self.use_checkpoints = use_checkpoints
         self.config = config
         self.device = device
         self.compute_type = compute_type
         self.state_dir = Path(state_dir) if state_dir else Path("state")
         self._model = None
         self._batched_pipeline = None
+        self._cpu_fallback_done = False
         self._logger = get_logger()
 
     def load(self) -> None:
@@ -120,6 +130,72 @@ class Transcriber:
 
         self._logger.info("Model loaded successfully on %s (%s).", self.device, self.compute_type)
 
+    @staticmethod
+    def _looks_arabic(text: str) -> bool:
+        letters = [ch for ch in text if ch.isalpha()]
+        if not letters:
+            return False
+        arabic = sum(1 for ch in letters if "\u0600" <= ch <= "\u06FF")
+        return arabic / len(letters) > 0.2
+
+    def _prompt_for_language(self, language: Optional[str]) -> Optional[str]:
+        """Pick the vocabulary prompt that matches the language being decoded.
+
+        A fixed Arabic prompt on English audio is worse than no prompt at all:
+        it biases the decoder toward Arabic and quietly corrupts the transcript.
+        So a prompt is only used when its script matches the language we are
+        about to decode, and a per-language map wins over the single default.
+        """
+        prompts = self.config.initial_prompts or {}
+        if language and isinstance(prompts, dict):
+            base = language.split("-")[0].lower()
+            if base in prompts:
+                return prompts[base]
+        prompt = self.config.initial_prompt
+        if not prompt:
+            return None
+        if not language:
+            return prompt
+        if language.lower().startswith("ar") == self._looks_arabic(prompt):
+            return prompt
+        return None
+
+    def _reload_on_cpu(self) -> None:
+        """Reload the model on CPU after a GPU out-of-memory error."""
+        from faster_whisper import WhisperModel
+
+        self._model = WhisperModel(self.config.model, device="cpu", compute_type="int8")
+        self.device = "cpu"
+        self.compute_type = "int8"
+        self._batched_pipeline = None
+        self._logger.warning("Continuing on CPU (compute_type=int8) for the rest of this run.")
+
+    def _detect_sample_language(self, media_path: Path, work_dir: Path) -> Optional[str]:
+        """Detect the spoken language from the first 30 seconds, cheaply.
+
+        Done before the first chunk so the vocabulary prompt can be chosen
+        correctly instead of guessing.
+        """
+        sample = work_dir / "lang_sample.wav"
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(media_path),
+                 "-t", "30", "-vn", "-ac", "1", "-ar", "16000", str(sample)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+            )
+            if proc.returncode != 0 or not sample.exists():
+                return None
+            language, probability, _ = self._model.detect_language(str(sample))
+            self._logger.info(
+                "Detected spoken language: %s (%.0f%% confidence)", language, (probability or 0) * 100
+            )
+            return language
+        except Exception as exc:
+            self._logger.debug("Language pre-detection skipped: %s", exc)
+            return None
+        finally:
+            sample.unlink(missing_ok=True)
+
     def transcribe(
         self,
         video: VideoFile,
@@ -150,7 +226,7 @@ class Transcriber:
         detected_language: str | None = self.config.language
         language_probability: float | None = None
 
-        if ckpt_path.exists():
+        if self.use_checkpoints and ckpt_path.exists():
             try:
                 with open(ckpt_path, "r", encoding="utf-8") as f:
                     ckpt_data = json.load(f)
@@ -175,6 +251,11 @@ class Transcriber:
 
         work_dir = Path(tempfile.mkdtemp(prefix="vtscratch_"))
         chunk_index = 0
+
+        # Know the language before the first chunk so the vocabulary prompt is
+        # chosen for it rather than forced on it.
+        if detected_language is None and self.config.initial_prompt:
+            detected_language = self._detect_sample_language(path, work_dir)
 
         # Build anti-hallucination VAD & decoding parameter dictionary
         vad_params = (
@@ -231,8 +312,11 @@ class Transcriber:
                     }
                     if self.config.word_timestamps:
                         kwargs["hallucination_silence_threshold"] = 2.0
-                    if self.config.initial_prompt:
-                        kwargs["initial_prompt"] = self.config.initial_prompt
+                    prompt = self._prompt_for_language(
+                        self.config.language or detected_language
+                    )
+                    if prompt:
+                        kwargs["initial_prompt"] = prompt
                     if self.config.vad_filter:
                         kwargs["vad_filter"] = True
                         kwargs["vad_parameters"] = vad_params
@@ -309,6 +393,17 @@ class Transcriber:
                         on_chunk_progress(chunk_index + 1, total_chunks, chunk_start, chunk_end)
 
                 except Exception as exc:
+                    if _is_oom_like(exc) and self.device == "cuda" and not self._cpu_fallback_done:
+                        # One automatic downgrade beats retrying the same video on
+                        # the same GPU until the retry budget runs out.
+                        self._cpu_fallback_done = True
+                        self._logger.error(
+                            "GPU out of memory at ~%.0fs on %s (%s). Switching this run to CPU "
+                            "and retrying from the current chunk.",
+                            chunk_start, video.relative_path, exc,
+                        )
+                        self._reload_on_cpu()
+                        raise _RetryOnCpu() from exc
                     if _is_oom_like(exc) and self.device == "cuda":
                         raise TranscriptionError(
                             f"GPU ran out of memory / CUDA error while transcribing "
@@ -338,10 +433,15 @@ class Transcriber:
         except OSError:
             pass
 
+        notes: list[str] = []
         if not final_segments:
             self._logger.warning(
                 "No speech segments detected in %s (silent, music-only, or below VAD threshold).",
                 video.relative_path,
+            )
+            notes.append(
+                "No speech was detected in this file. The audio may be silent, "
+                "music only, or below the voice-activity threshold; nothing was invented."
             )
 
         return TranscriptResult(
@@ -353,5 +453,6 @@ class Transcriber:
             model=self.config.model,
             device=self.device,
             compute_type=self.compute_type,
+            notes=notes,
             task="transcribe",
         )

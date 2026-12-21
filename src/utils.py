@@ -129,15 +129,19 @@ def atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> None
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Windows caps paths at ~260 characters unless the extended prefix is used;
+    # a deep course folder plus a long lesson name reaches that easily.
+    safe_path = to_safe_path(path)
+    safe_dir = to_safe_path(path.parent)
     fd, tmp_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+        dir=str(safe_dir), prefix=f".{safe_path.name}.", suffix=".tmp"
     )
     try:
         with os.fdopen(fd, "w", encoding=encoding, newline="") as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_name, path)
+        os.replace(tmp_name, safe_path)
     except BaseException:
         try:
             os.unlink(tmp_name)
@@ -153,8 +157,12 @@ def safe_component(name: str) -> str:
     user-supplied directory structure, which we mirror as-is since it's
     already valid on the user's filesystem).
     """
-    invalid = '<>:"|?*'
-    cleaned = "".join(c for c in name if c not in invalid)
+    # Path separators belong here too: a video title like
+    # "CCNP // Course Introduction" would otherwise create a nested path and
+    # the output file name would be cut in half.
+    invalid = '<>:"|?*/\\'
+    cleaned = "".join("-" if c in "/\\" else c for c in name if c in "/\\" or c not in invalid)
+    cleaned = " ".join(cleaned.split())
     cleaned = cleaned.rstrip(" .")
     return cleaned or "unnamed"
 

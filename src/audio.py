@@ -51,7 +51,7 @@ def probe_duration_seconds(video_path: Path) -> float:
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 str(video_path),
             ],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
     except FileNotFoundError as exc:
         raise AudioError("ffprobe not found on PATH.") from exc
@@ -79,7 +79,29 @@ def has_audio_stream(video_path: Path) -> bool:
                 "-of", "csv=p=0",
                 str(video_path),
             ],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return bool(result.stdout.strip())
+
+
+def has_video_stream(video_path: Path) -> bool:
+    """True when the file carries a video track (so frames can be read).
+
+    Audio-only files (mp3, m4a, wav) have nothing to OCR; asking ffmpeg for
+    frames on them fails, and that failure used to look like an OCR bug.
+    """
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-select_streams", "v",
+                "-show_entries", "stream=index",
+                "-of", "csv=p=0",
+                str(video_path),
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
@@ -128,7 +150,7 @@ def iter_audio_chunks(
             "-f", "wav",
             str(out_path),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=max(60, this_len * 2 + 60))
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=max(60, this_len * 2 + 60))
         if proc.returncode != 0 or not out_path.exists():
             raise AudioError(
                 f"ffmpeg failed extracting chunk {index} ({start:.1f}s-"

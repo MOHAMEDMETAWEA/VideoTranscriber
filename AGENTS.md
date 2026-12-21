@@ -43,6 +43,9 @@ VideoTranscriber/
 │   ├── checkpoints.py          # State DB resolution and Skip/Resume decision planner
 │   ├── output.py               # Exporters: TXT, SRT, VTT, JSON, and MASTER_TRANSCRIPT
 │   ├── scanner.py              # Recursive media file discovery
+│   ├── youtube.py              # yt-dlp: playlist expansion, captions, media download
+│   ├── ocr.py                  # Frame sampling + Tesseract for on-screen text
+│   ├── remote.py               # YouTube run orchestration (captions -> whisper -> OCR)
 │   └── utils.py                # Timestamp formatters, atomic writers, clean_transcript_segment
 │
 ├── frontend/                   # Modern React Workbench UI

@@ -151,16 +151,31 @@ class StateDB:
         output_json: Optional[str],
         output_vtt: Optional[str] = None,
     ) -> None:
+        # UPSERT, not UPDATE: a completion for a row that was never inserted
+        # (older database, restored state, hand-edited path) used to update
+        # zero rows and silently leave the video marked pending - so it was
+        # reprocessed on every run with no error anywhere.
         self._conn.execute(
             """
-            UPDATE videos SET
-                status = ?, end_time = ?, error = NULL, language = ?, duration = ?,
-                output_txt = ?, output_srt = ?, output_vtt = ?, output_json = ?,
-                updated_at = ?
-            WHERE relative_path = ?
+            INSERT INTO videos (relative_path, absolute_path, size_bytes, mtime, status,
+                                end_time, language, duration, output_txt, output_srt,
+                                output_vtt, output_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(relative_path) DO UPDATE SET
+                status = excluded.status,
+                end_time = excluded.end_time,
+                error = NULL,
+                language = excluded.language,
+                duration = excluded.duration,
+                output_txt = excluded.output_txt,
+                output_srt = excluded.output_srt,
+                output_vtt = excluded.output_vtt,
+                output_json = excluded.output_json,
+                updated_at = excluded.updated_at
             """,
-            (ProcessingStatus.COMPLETE.value, _now(), language, duration,
-             output_txt, output_srt, output_vtt, output_json, _now(), video.relative_path),
+            (video.relative_path, str(video.absolute_path), video.size_bytes, video.mtime,
+             ProcessingStatus.COMPLETE.value, _now(), language, duration,
+             output_txt, output_srt, output_vtt, output_json, _now()),
         )
 
     def mark_failed(self, video: VideoFile, error: str) -> None:

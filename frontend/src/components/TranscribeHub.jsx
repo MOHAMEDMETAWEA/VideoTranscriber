@@ -198,7 +198,7 @@ export default function TranscribeHub({
                 value={inputPath}
                 onChange={(e) => setInputPath(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={isAr ? 'أدخل مسار المجلد أو الملف، أو اسحبه هنا مباشرة (مثال: D:\\Videos)' : 'Enter folder or media path, or drop here — e.g. D:\\Videos\\Course'}
+                placeholder={isAr ? 'مسار مجلد أو ملف، أو لينك يوتيوب (فيديو أو بلاي ليست)' : 'Folder or media path, or a YouTube link (video or playlist)'}
                 className="w-full pl-3 pr-9 py-2.5 rounded-lg bg-dark-950 border border-slate-800 text-white placeholder-slate-500 text-sm font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 transition-all disabled:opacity-50"
               />
               <Folder className="absolute right-3 top-3 w-4 h-4 text-slate-500 pointer-events-none" />
@@ -266,10 +266,10 @@ export default function TranscribeHub({
               onChange={(e) => setModel(e.target.value)}
               className="w-full px-2.5 py-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-200 text-xs focus:outline-none focus:border-blue-500 transition-colors disabled:opacity-50"
             >
-              <option value="turbo">turbo ⚡ (Recommended: 10x Realtime)</option>
-              <option value="large-v3">large-v3 🎯 (Max Accuracy)</option>
-              <option value="medium">medium (Balanced)</option>
-              <option value="small">small (Fast)</option>
+              <option value="turbo">turbo ⚡ 10x realtime</option>
+              <option value="large-v3">large-v3 🎯 max accuracy</option>
+              <option value="medium">medium ⚖️ balanced</option>
+              <option value="small">small ⚡ fast</option>
               <option value="base">base</option>
               <option value="tiny">tiny</option>
             </select>
@@ -286,7 +286,7 @@ export default function TranscribeHub({
               onChange={(e) => setLanguage(e.target.value)}
               className="w-full px-2.5 py-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-200 text-xs focus:outline-none focus:border-blue-500 transition-colors disabled:opacity-50"
             >
-              <option value="auto">🌐 Auto-Detect</option>
+              <option value="auto">Auto-Detect</option>
               <option value="ar">العربية (Arabic)</option>
               <option value="en">English</option>
               <option value="fr">Français</option>
@@ -433,7 +433,11 @@ export default function TranscribeHub({
               </span>
             </div>
             <span className="text-slate-500">
-              {scanResult ? `${scanResult.count} files • ${scanResult.total_size_mb} MB` : (isAr ? 'جاهز للفحص' : 'Ready to scan')}
+              {scanResult
+                ? (scanResult.is_url
+                    ? `${scanResult.title || ''} • ${scanResult.count} ${isAr ? 'فيديو' : 'videos'} • ${scanResult.total_duration || ''}`
+                    : `${scanResult.count} files • ${scanResult.total_size_mb} MB`)
+                : (isAr ? 'جاهز للفحص' : 'Ready to scan')}
             </span>
           </div>
 

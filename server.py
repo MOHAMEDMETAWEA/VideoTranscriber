@@ -14,12 +14,22 @@ import os
 import sys
 import threading
 import time
+
+# Windows consoles default to the system code page (cp1256 on an Arabic
+# install). Arabic log lines and tracebacks would raise UnicodeEncodeError
+# there, so switch the streams to UTF-8 up front.
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
@@ -39,6 +49,7 @@ from src.transcriber import Transcriber, ModelLoadError, TranscriptionError
 from src.output import write_video_outputs, build_master_transcript
 from src.models import TranscriptionConfig, VideoFile
 from src.utils import format_hms, format_duration_human
+from src.youtube import YouTubeError, is_url, probe_source
 
 CONFIG_FILE = PROJECT_ROOT / "config.json"
 
@@ -291,6 +302,33 @@ def run_transcription_worker(source_path_str: str, config_overrides: Dict[str, A
                     try:
                         result = transcriber.transcribe(video, on_chunk_progress=on_chunk_progress)
 
+                        # On-screen text: a studio run must produce the same
+                        # document as the command line, which it did not before.
+                        if raw_cfg.get("ocr_enabled", True):
+                            from src.audio import has_video_stream
+                            from src.ocr import OCRError, on_screen_for_video, resolve_languages
+
+                            if has_video_stream(video.absolute_path):
+                                langs, missing = resolve_languages(raw_cfg.get("ocr_langs", "eng+ara"))
+                                if langs:
+                                    manager.add_log(f"Reading on-screen text from {video.relative_path}")
+                                    try:
+                                        result.on_screen = on_screen_for_video(
+                                            video.absolute_path,
+                                            lang=langs,
+                                            interval=float(raw_cfg.get("ocr_interval", 3.0)),
+                                            min_confidence=float(raw_cfg.get("ocr_min_confidence", 45.0)),
+                                            max_frames=int(raw_cfg.get("ocr_max_frames", 4000)),
+                                        )
+                                        result.ocr_languages = langs
+                                        manager.add_log(f"   on-screen: {len(result.on_screen)} block(s)")
+                                    except OCRError as ocr_exc:
+                                        manager.add_log(f"   on-screen text skipped: {ocr_exc}")
+                                else:
+                                    manager.add_log("   on-screen text skipped: Tesseract has no data for " + ", ".join(missing))
+                            else:
+                                result.notes.append("On-screen text skipped: this file has no video track.")
+
                         written = write_video_outputs(
                             result, output_root,
                             create_txt=create_txt,
@@ -386,7 +424,9 @@ def update_config(new_config: Dict[str, Any]):
     current = get_app_config()
     current.update(new_config)
     with open(cfg_file, "w", encoding="utf-8") as f:
-        json.dump(current, f, indent=2)
+        # ensure_ascii=False keeps the Arabic vocabulary prompts readable in the
+        # file instead of turning them into escape sequences.
+        json.dump(current, f, indent=2, ensure_ascii=False)
     return {"status": "ok", "config": current}
 
 
@@ -395,9 +435,41 @@ class ScanRequest(BaseModel):
     recursive: bool = True
 
 
+def _scan_url(url: str, limit: Optional[int] = None) -> Dict[str, Any]:
+    """Describe a YouTube video/playlist the same way a folder scan is described."""
+    source = probe_source(url, limit=limit)
+    return {
+        "source_root": source.source_url,
+        "count": len(source.entries),
+        "total_size_mb": 0,
+        "is_url": True,
+        "title": source.title,
+        "total_duration": format_duration_human(source.total_duration),
+        "files": [
+            {
+                "relative_path": f"{e.index:03d}. {e.title}",
+                "size_mb": 0,
+                "absolute_path": e.url,
+                "duration": format_duration_human(e.duration or 0),
+            }
+            for e in source.entries[:100]
+        ],
+    }
+
+
 @app.post("/api/scan")
 def scan_path(req: ScanRequest):
-    """Scans a local path and returns list of media files found."""
+    """Scans a local path or a YouTube link and returns what would be processed."""
+    if not req.path or not req.path.strip().strip('"').strip("'"):
+        # Path("") is the current directory, so an empty box used to "scan" the
+        # whole project folder and report success.
+        raise HTTPException(status_code=400, detail="Enter a folder, a file, or a YouTube link first.")
+    if is_url(req.path.strip().strip('"').strip("'")):
+        try:
+            return _scan_url(req.path.strip().strip('"').strip("'"))
+        except YouTubeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
     p = Path(req.path.strip('"').strip("'"))
     if not p.exists():
         raise HTTPException(status_code=404, detail="Path does not exist on disk")
@@ -436,11 +508,97 @@ class TranscribeRequest(BaseModel):
     initial_prompt: Optional[str] = None
 
 
+class _ManagerLogHandler(logging.Handler):
+    """Send pipeline log lines to the live UI log stream."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            manager.add_log(self.format(record))
+        except Exception:
+            pass
+
+
+def run_url_worker(url: str, config_overrides: Dict[str, Any], force: bool = False) -> None:
+    """Background worker for a YouTube link: captions first, Whisper second, OCR for frames."""
+    from src.remote import run_remote_source
+    from src.transcriber import Transcriber
+
+    raw_cfg = get_app_config()
+    tconfig = build_transcription_config(raw_cfg, config_overrides)
+    handler = _ManagerLogHandler()
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger = logging.getLogger("video_transcriber")
+    logger.addHandler(handler)
+
+    holder: Dict[str, Any] = {}
+
+    def transcriber_factory():
+        if "t" not in holder:
+            hardware = detect_hardware()
+            device, compute_type = resolve_device_and_compute_type(
+                tconfig.device, tconfig.compute_type, hardware
+            )
+            t = Transcriber(tconfig, device, compute_type, state_dir=_abs(raw_cfg.get("state_dir", "state")))
+            t.load()
+            holder["t"] = t
+        return holder["t"]
+
+    try:
+        manager.active = True
+        manager.status = "running"
+        manager.source_path = url
+        manager.job_start_time = time.time()
+        run_remote_source(
+            url=url,
+            transcriber_factory=transcriber_factory,
+            tconfig=tconfig,
+            raw_config=raw_cfg,
+            output_dir=_abs(raw_cfg.get("output_dir", "transcripts")),
+            state_dir=_abs(raw_cfg.get("state_dir", "state")),
+            work_dir=_abs(raw_cfg.get("work_dir", "work")),
+            force=force,
+        )
+        manager.status = "complete"
+        manager.add_log("✅ Finished.")
+    except Exception as exc:  # surface the reason in the UI instead of a silent dead job
+        manager.status = "error"
+        manager.error = str(exc)
+        manager.add_log(f"❌ {exc}")
+    finally:
+        manager.active = False
+        logger.removeHandler(handler)
+
+
+def _abs(value: Any) -> Path:
+    p = Path(value)
+    return p if p.is_absolute() else PROJECT_ROOT / p
+
+
 @app.post("/api/transcribe")
 def start_transcribe(req: TranscribeRequest):
     """Starts a transcription job in a background thread."""
     if manager.active:
         raise HTTPException(status_code=409, detail="A transcription job is already running")
+
+    raw_target = req.path.strip().strip('"').strip("'")
+    if not raw_target:
+        raise HTTPException(status_code=400, detail="Enter a folder, a file, or a YouTube link first.")
+    if is_url(raw_target):
+        overrides = {
+            "model": req.model, "device": req.device, "compute_type": req.compute_type,
+            "language": req.language if req.language and req.language != "auto" else None,
+            "beam_size": req.beam_size, "batch_size": req.batch_size,
+            "chunk_minutes": req.chunk_minutes, "vad_filter": req.vad_filter,
+            "initial_prompt": req.initial_prompt,
+        }
+        overrides = {k: v for k, v in overrides.items() if v is not None}
+        manager.reset()
+        worker = threading.Thread(
+            target=run_url_worker, args=(raw_target, overrides, req.force), daemon=True
+        )
+        manager.worker_thread = worker
+        worker.start()
+        return {"status": "started", "path": raw_target, "is_url": True}
 
     p = Path(req.path.strip('"').strip("'"))
     if not p.exists():
@@ -702,7 +860,7 @@ def edit_transcript_data(folder_name: str, req: EditTranscriptRequest):
     data["segments"] = req.segments
     target_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    from src.output import render_txt, render_srt, render_vtt
+    from src.output import rebuild_master_from_folder, render_txt, render_srt, render_vtt
     from src.models import TranscriptSegment
 
     seg_objs = [
@@ -719,7 +877,16 @@ def edit_transcript_data(folder_name: str, req: EditTranscriptRequest):
     target_json.with_suffix(".srt").write_text(render_srt(container), encoding="utf-8")
     target_json.with_suffix(".vtt").write_text(render_vtt(container), encoding="utf-8")
 
-    return {"status": "saved", "file": target_json.name, "segments_count": len(seg_objs)}
+    # The master is built from the JSON files; without this an edit left a
+    # stale MASTER_TRANSCRIPT next to the corrected transcript.
+    master = rebuild_master_from_folder(folder)
+
+    return {
+        "status": "saved",
+        "file": target_json.name,
+        "segments_count": len(seg_objs),
+        "master_rebuilt": bool(master),
+    }
 
 
 
@@ -730,6 +897,25 @@ def edit_transcript_data(folder_name: str, req: EditTranscriptRequest):
 frontend_dist = PROJECT_ROOT / "frontend" / "dist"
 if frontend_dist.exists():
     app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="static")
+else:
+    # The API works without the built UI, but opening http://127.0.0.1:8000 used
+    # to show a bare 404 with no explanation. Say what is missing and how to fix it.
+    @app.get("/", response_class=HTMLResponse)
+    def frontend_not_built():
+        return HTMLResponse(
+            """<!doctype html><html><head><meta charset="utf-8"><title>VideoTranscriber</title>
+            <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:60px auto;line-height:1.6;color:#111}
+            code{background:#f3f3f3;padding:2px 6px;border-radius:4px}</style></head><body>
+            <h1>VideoTranscriber API is running</h1>
+            <p>The studio interface has not been built yet, so there is no page to show.
+            The transcription API is live at <code>/api/*</code>.</p>
+            <p>To build the interface once:</p>
+            <pre><code>cd frontend
+npm install
+npm run build</code></pre>
+            <p>Then reload this page. On Windows, <code>run_app.bat</code> does this for you.</p>
+            </body></html>"""
+        )
 
 
 def main():

@@ -52,6 +52,21 @@ class TranscriptSegment:
     words: Optional[list[dict]] = None
 
 
+@dataclass(frozen=True)
+class OnScreenBlock:
+    """One stretch of time during which the same on-screen text was visible.
+
+    Produced by OCR over sampled video frames: consecutive frames whose
+    recognised text is identical collapse into a single block, so a slide
+    that stays up for two minutes is one block, not forty.
+    """
+
+    start: float
+    end: float
+    text: str
+    confidence: Optional[float] = None
+
+
 @dataclass
 class TranscriptResult:
     """Complete transcription output for one video."""
@@ -65,6 +80,34 @@ class TranscriptResult:
     device: str
     compute_type: str
     task: str = "transcribe"
+    # Where the spoken text came from: "whisper-local", "youtube-captions-manual"
+    # or "youtube-captions-auto". Reported per video so nobody has to guess
+    # whether a transcript was machine-heard or channel-written.
+    transcript_source: str = "whisper-local"
+    # Text visible on screen (OCR), in timestamp order, independent of speech.
+    on_screen: list[OnScreenBlock] = field(default_factory=list)
+    ocr_languages: Optional[str] = None
+    source_url: Optional[str] = None
+    notes: list[str] = field(default_factory=list)
+
+    def timeline(self) -> list[tuple[float, str, str]]:
+        """Spoken and on-screen lines merged into one timestamp-ordered list.
+
+        Returns (start_seconds, kind, text) with kind in {"speech", "screen"}.
+        Ties keep speech before screen text, because a line read off a slide
+        is usually the caption for what is being said at that moment.
+        """
+        rows: list[tuple[float, str, str]] = []
+        for seg in self.segments:
+            text = seg.text.strip()
+            if text:
+                rows.append((seg.start, "speech", text))
+        for block in self.on_screen:
+            text = block.text.strip()
+            if text:
+                rows.append((block.start, "screen", text))
+        rows.sort(key=lambda r: (r[0], 0 if r[1] == "speech" else 1))
+        return rows
 
     @property
     def full_text(self) -> str:
@@ -105,6 +148,10 @@ class TranscriptionConfig:
     log_prob_threshold: float = -1.0
     temperature: float = 0.0
     initial_prompt: Optional[str] = None
+    # Per-language vocabulary prompts, keyed by language code ("ar", "en").
+    # A prompt in the wrong script pulls the decoder toward the wrong language,
+    # so the prompt is only applied to a matching detected language.
+    initial_prompts: Optional[dict[str, str]] = None
     task: str = "transcribe"      # "transcribe" ONLY (never translate)
     word_timestamps: bool = False
     chunk_minutes: float = 20.0   # audio is processed in chunks of this length

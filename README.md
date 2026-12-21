@@ -224,3 +224,111 @@ pytest tests/ -v
 ```
 
 All 53 unit and integration tests exercise scanning, chunk extraction, chunk checkpointing, overlap deduplication, SQLite state tracking, output formats, and CLI flags.
+
+---
+
+## YouTube links, playlists, and the text on screen
+
+`batch_transcribe.py` now takes a link as well as a folder:
+
+```bat
+python batch_transcribe.py "https://www.youtube.com/playlist?list=PLxxxxxxxx"
+python batch_transcribe.py "https://youtu.be/VIDEOID" --no-ocr
+python batch_transcribe.py "D:\Courses\ENCOR"            REM local folders work exactly as before
+```
+
+The studio UI takes a link too: paste it into the same path box. Scan shows the
+playlist and its video count, and Start runs it exactly like a folder.
+
+What happens for a link:
+
+1. The playlist is expanded (one request) and each video is processed in order.
+2. If the video has captions, those are used - the channel's own captions when
+   they exist, YouTube's auto-captions otherwise. Captions cost seconds per
+   video instead of minutes of compute.
+3. If it has no captions, the audio is downloaded and transcribed locally with
+   faster-whisper, exactly like a local file.
+4. If on-screen text is enabled (default), the video is downloaded at
+   `--max-height` (default 480p), frames are sampled every `--ocr-interval`
+   seconds (default 3), and Tesseract reads them. Identical frames are skipped,
+   so a slide that stays up for two minutes is read once.
+
+Every video in the output says where its words came from - `YouTube captions
+(written by the channel)`, `YouTube auto-captions (machine-generated)` or
+`Local transcription (faster-whisper)` - and any file containing auto-captions
+carries a warning at the top that the text is machine-made.
+
+On-screen text is merged into the same timestamp order as the speech and
+marked `[SCREEN]`, so it is never mistaken for something a person said:
+
+```text
+[00:00:00] [SCREEN] CCNP ENCOR 350-401
+[00:00:01] welcome back to the course
+[00:00:10] [SCREEN] switchport mode trunk
+```
+
+Options for links:
+
+| flag | meaning |
+|---|---|
+| `--playlist-limit N` | only the first N videos |
+| `--no-ocr` | speech only, no frame reading (and no video download if captions exist) |
+| `--ocr-interval 3` | seconds between sampled frames |
+| `--ocr-langs eng+ara` | Tesseract languages (Arabic needs `tesseract-ocr-ara` installed) |
+| `--no-captions` | ignore YouTube captions, always transcribe locally |
+| `--caption-langs en,ar` | which caption languages to look for |
+| `--max-height 480` | download height cap for videos that need frames |
+| `--cookies FILE` | Netscape cookies.txt, only needed when YouTube asks to sign in |
+
+Requirements for links: `yt-dlp` (`pip install yt-dlp`). For on-screen text:
+Tesseract with the language data you ask for. Without `yt-dlp`, local files
+still work; without Tesseract, `--no-ocr` still works.
+
+Downloads and captions are cached under `work/<video-id>/`, so re-running a
+playlist does not re-download anything it already has.
+
+## Running the studio
+
+- Windows: double-click `run_app.bat`. The first run creates `.venv` beside the
+  project, installs everything from `requirements.txt`, builds the interface if
+  npm is available, and only then starts the app. It prints what it is doing in
+  Arabic and English because the install takes a few minutes; later runs start
+  immediately. If Python is missing it says so and stops instead of crashing.
+- Linux / macOS: `./run_app.sh` does the same.
+- The built interface is included in this folder as `frontend/dist`, so it opens
+  immediately; `npm install && npm run build` inside `frontend/` rebuilds it after
+  a source change.
+- Command line only, after the first setup: `.venv/bin/python batch_transcribe.py "<folder or link>"`
+  (Windows: `.venv\Scripts\python.exe batch_transcribe.py "<folder or link>"`).
+- Nothing is installed system-wide: every package lives in `.venv`, and
+  `requirements.txt` lists all of them, including `yt-dlp` for links.
+
+## Recent changes
+
+Fixed:
+
+- A completed video whose state row was missing was never recorded as complete
+  (the update matched no row), so it was re-transcribed on every run with no
+  error. Completion is now an upsert.
+- `--force` still resumed saved chunk checkpoints, handing back the result the
+  user asked to discard. Forced runs now ignore checkpoints.
+- Correcting a transcript in the studio left the old `MASTER_TRANSCRIPT.txt` in
+  place. The master is now rebuilt after every edit.
+- Audio-only files (mp3, m4a, wav) were sent through frame OCR, which fails on a
+  file with no video track. They are now skipped with a note.
+- A file with no detectable speech produced an empty transcript that looked
+  finished. It now carries an explicit "no speech detected" note.
+- A GPU out-of-memory error used to fail the video after N retries on the same
+  GPU. The run now downgrades to CPU once and continues.
+- A malformed `config.json` crashed with a traceback; it now prints the exact
+  JSON error and exits.
+- The studio showed a bare 404 when the interface had not been built yet; it now
+  explains how to build it.
+
+Improved:
+
+- `--version`, a failures list at the end of a run, and OCR progress every 25
+  frames instead of silence during frame reading.
+- The studio path box takes a YouTube link and shows the playlist title, video
+  count and total duration after scanning.
+- `run_app.sh` for Linux/macOS, and `run_app.bat` builds the UI when it is missing.

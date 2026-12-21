@@ -143,9 +143,11 @@ export default function SidebarRail({
           onClick={onOpenSettings}
           className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors"
         >
-          <div className="flex items-center gap-2">
-            <Sliders className="w-3.5 h-3.5 text-slate-400" />
-            <span>{isAr ? 'إعدادات المحرك (VAD, Beam)' : 'Engine Settings'}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <Sliders className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+            <span className="truncate" title={isAr ? 'إعدادات المحرك (VAD, Beam)' : 'Engine Settings (VAD, Beam)'}>
+              {isAr ? 'إعدادات المحرك' : 'Engine Settings'}
+            </span>
           </div>
           <span className="kbd-badge">Ctrl+,</span>
         </button>

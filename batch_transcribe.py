@@ -30,16 +30,19 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from src.checkpoints import Plan, decide_plan, output_root_for_source, state_db_path
-from src.config import build_transcription_config, load_raw_config
+from src.config import ConfigError, build_transcription_config, load_raw_config
 from src.database import open_state_db
+from src.audio import has_video_stream
 from src.hardware import detect_hardware, resolve_device_and_compute_type
 from src.models import ProcessingStatus, VideoFile
 from src.output import build_master_transcript, write_video_outputs
 from src.scanner import ScanError, scan_media
-from src.transcriber import ModelLoadError, Transcriber, TranscriptionError
+from src.transcriber import ModelLoadError, Transcriber, TranscriptionError, _RetryOnCpu
+from src.youtube import YouTubeError, is_url
 from src.utils import format_duration_human, format_hms, get_logger, setup_logging
 
 PROJECT_ROOT = Path(__file__).resolve().parent
+__version__ = "2.0.0"
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -184,6 +187,78 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Disable readable TXT (.txt) output.",
     )
+    # --- YouTube / on-screen text options ---------------------------------
+    parser.add_argument(
+        "--playlist-limit",
+        dest="playlist_limit",
+        type=int,
+        default=None,
+        help="For a playlist URL: only take the first N videos (default: all).",
+    )
+    parser.add_argument(
+        "--no-ocr",
+        dest="ocr",
+        action="store_false",
+        default=None,
+        help="Do not read on-screen text from frames (speech only).",
+    )
+    parser.add_argument(
+        "--ocr-interval",
+        dest="ocr_interval",
+        type=float,
+        default=None,
+        help="Seconds between sampled frames for on-screen text (default: 3.0).",
+    )
+    parser.add_argument(
+        "--ocr-langs",
+        dest="ocr_langs",
+        default=None,
+        help="Tesseract languages for on-screen text, e.g. 'eng+ara' (default: eng+ara).",
+    )
+    parser.add_argument(
+        "--ocr-max-frames",
+        dest="ocr_max_frames",
+        type=int,
+        default=None,
+        help="Cap on frames read per video (default: 4000).",
+    )
+    parser.add_argument(
+        "--no-captions",
+        dest="captions",
+        action="store_false",
+        default=None,
+        help="Ignore YouTube captions and transcribe locally even when they exist.",
+    )
+    parser.add_argument(
+        "--caption-langs",
+        dest="caption_langs",
+        default=None,
+        help="Caption languages to fetch from YouTube, comma separated (default: en,ar).",
+    )
+    parser.add_argument(
+        "--max-height",
+        dest="max_height",
+        type=int,
+        default=None,
+        help="Download height cap in pixels for videos that need frames/transcription (default: 480).",
+    )
+    parser.add_argument(
+        "--cookies",
+        dest="cookies",
+        default=None,
+        help="Path to a Netscape cookies.txt for yt-dlp (only needed when YouTube asks to sign in).",
+    )
+    parser.add_argument(
+        "--work-dir",
+        dest="work_dir",
+        default=None,
+        help="Where downloaded media and captions are kept (default: work/).",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"VideoTranscriber {__version__}",
+    )
     parser.add_argument(
         "--verbose",
         action="store_true",
@@ -215,6 +290,76 @@ def _draw_progress_bar(current: int, total: int, width: int = 24) -> str:
     return f"[{bar}] {int(pct * 100):3d}%"
 
 
+def _run_url_target(url, args, raw_config, tconfig, logger, create_txt, create_srt, create_vtt, create_json):
+    """Handle a YouTube video/playlist URL: captions first, Whisper second, OCR for frames."""
+    from src.remote import run_remote_source
+
+    output_dir_setting = args.output_dir or raw_config.get("output_dir", "transcripts")
+    output_dir = Path(output_dir_setting)
+    if not output_dir.is_absolute():
+        output_dir = PROJECT_ROOT / output_dir
+
+    state_dir_setting = raw_config.get("state_dir", "state")
+    state_dir = Path(state_dir_setting)
+    if not state_dir.is_absolute():
+        state_dir = PROJECT_ROOT / state_dir
+
+    work_setting = args.work_dir or raw_config.get("work_dir", "work")
+    work_dir = Path(work_setting)
+    if not work_dir.is_absolute():
+        work_dir = PROJECT_ROOT / work_dir
+
+    ocr_enabled = True if args.ocr is None else args.ocr
+    captions_enabled = True if args.captions is None else args.captions
+
+    transcriber_holder = {"instance": None}
+
+    def transcriber_factory():
+        if transcriber_holder["instance"] is None:
+            hardware = detect_hardware()
+            device, compute_type = resolve_device_and_compute_type(
+                tconfig.device, tconfig.compute_type, hardware
+            )
+            transcriber = Transcriber(
+                tconfig, device, compute_type, state_dir=state_dir,
+                use_checkpoints=not args.force,
+            )
+            transcriber.load()
+            transcriber_holder["instance"] = transcriber
+        return transcriber_holder["instance"]
+
+    try:
+        return run_remote_source(
+            url=url,
+            transcriber_factory=transcriber_factory,
+            tconfig=tconfig,
+            raw_config=raw_config,
+            output_dir=output_dir,
+            state_dir=state_dir,
+            work_dir=work_dir,
+            playlist_limit=args.playlist_limit,
+            captions_enabled=captions_enabled,
+            caption_langs=args.caption_langs or raw_config.get("caption_langs", "en,ar"),
+            ocr_enabled=ocr_enabled,
+            ocr_interval=args.ocr_interval or raw_config.get("ocr_interval", 3.0),
+            ocr_langs=args.ocr_langs or raw_config.get("ocr_langs", "eng+ara"),
+            ocr_max_frames=args.ocr_max_frames or raw_config.get("ocr_max_frames", 4000),
+            ocr_min_confidence=raw_config.get("ocr_min_confidence", 45.0),
+            max_height=args.max_height or raw_config.get("max_height", 480),
+            force=args.force,
+            dry_run=args.dry_run,
+            cookies=Path(args.cookies) if args.cookies else None,
+            create_txt=create_txt,
+            create_srt=create_srt,
+            create_vtt=create_vtt,
+            create_json=create_json,
+        )
+    except YouTubeError as exc:
+        logger.error(str(exc))
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
@@ -224,7 +369,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("An input file or directory must be specified (via positional argument or --input / -i).")
 
     config_path = Path(args.config) if args.config else PROJECT_ROOT / "config.json"
-    raw_config = load_raw_config(config_path)
+    try:
+        raw_config = load_raw_config(config_path)
+    except ConfigError as exc:
+        print(f"Error in {config_path}: {exc}", file=sys.stderr)
+        return 2
 
     log_dir = PROJECT_ROOT / raw_config.get("log_dir", "logs")
     logger = setup_logging(log_dir, verbose=args.verbose)
@@ -252,6 +401,20 @@ def main(argv: list[str] | None = None) -> int:
     create_vtt = raw_config.get("create_vtt", True) if args.create_vtt is None else args.create_vtt
     create_json = raw_config.get("create_json", True) if args.create_json is None else args.create_json
     max_retries = tconfig.max_retries
+
+    # A URL takes the remote path: playlist expansion, captions, frame OCR.
+    if is_url(input_path_str):
+        return _run_url_target(
+            url=input_path_str,
+            args=args,
+            raw_config=raw_config,
+            tconfig=tconfig,
+            logger=logger,
+            create_txt=create_txt,
+            create_srt=create_srt,
+            create_vtt=create_vtt,
+            create_json=create_json,
+        )
 
     try:
         source_root, videos = scan_media(Path(input_path_str), recursive=recursive, extensions=extensions)
@@ -320,17 +483,42 @@ def main(argv: list[str] | None = None) -> int:
 
         logger.info("Resolved device=%s compute_type=%s", device, compute_type)
 
+        ocr_enabled = True if args.ocr is None else args.ocr
+        ocr_langs_effective = ""
+        ocr_missing: list[str] = []
+        if ocr_enabled:
+            from src.ocr import resolve_languages
+
+            ocr_langs_effective, ocr_missing = resolve_languages(
+                args.ocr_langs or raw_config.get("ocr_langs", "eng+ara")
+            )
+            if ocr_missing:
+                logger.warning(
+                    "Tesseract has no language data for: %s. On-screen text will be read "
+                    "with: %s.", ", ".join(ocr_missing), ocr_langs_effective or "(none)",
+                )
+            if not ocr_langs_effective:
+                logger.error("No usable OCR language installed; on-screen text is disabled for this run.")
+                ocr_enabled = False
+        ocr_interval = args.ocr_interval or raw_config.get("ocr_interval", 3.0)
+        ocr_max_frames = args.ocr_max_frames or raw_config.get("ocr_max_frames", 4000)
+        ocr_min_conf = raw_config.get("ocr_min_confidence", 45.0)
+
         plans = {v.relative_path: decide_plan(v, db, args.force) for v in videos}
         to_process = [v for v in videos if plans[v.relative_path] != Plan.SKIP_COMPLETE]
         skipped_count = len(videos) - len(to_process)
         logger.info("%d file(s) to process, %d already complete (skipped).", len(to_process), skipped_count)
 
         processed, failed = 0, 0
+        failed_files: list[tuple[str, str]] = []
         total_chunks_processed = 0
         start_run_time = time.monotonic()
 
         if to_process:
-            transcriber = Transcriber(tconfig, device, compute_type, state_dir=state_dir)
+            transcriber = Transcriber(
+                tconfig, device, compute_type, state_dir=state_dir,
+                use_checkpoints=not args.force,
+            )
             try:
                 transcriber.load()
             except ModelLoadError as exc:
@@ -367,6 +555,33 @@ def main(argv: list[str] | None = None) -> int:
                         result = transcriber.transcribe(video, on_chunk_progress=on_chunk_progress)
                         print()  # newline after chunk progress
 
+                        if ocr_enabled and not has_video_stream(video.absolute_path):
+                            logger.info(
+                                "Skipping on-screen text for %s: audio-only file.",
+                                video.relative_path,
+                            )
+                            result.notes.append("On-screen text skipped: this file has no video track.")
+                        elif ocr_enabled:
+                            from src.ocr import on_screen_for_video
+
+                            try:
+                                result.on_screen = on_screen_for_video(
+                                    video.absolute_path,
+                                    lang=ocr_langs_effective,
+                                    interval=ocr_interval,
+                                    min_confidence=ocr_min_conf,
+                                    max_frames=ocr_max_frames,
+                                )
+                                result.ocr_languages = ocr_langs_effective
+                                if ocr_missing:
+                                    result.notes.append(
+                                        "On-screen text read without language data for: " + ", ".join(ocr_missing)
+                                    )
+                                logger.info("On-screen text: %d block(s) for %s", len(result.on_screen), video.relative_path)
+                            except Exception as ocr_exc:
+                                logger.warning("On-screen text failed for %s: %s", video.relative_path, ocr_exc)
+                                result.notes.append(f"On-screen text failed: {ocr_exc}")
+
                         written = write_video_outputs(
                             result, output_root,
                             create_txt=create_txt,
@@ -401,6 +616,11 @@ def main(argv: list[str] | None = None) -> int:
                             video.relative_path,
                         )
                         raise
+                    except _RetryOnCpu as exc:
+                        last_error = exc
+                        logger.warning(
+                            "GPU out of memory on %s; retrying on CPU.", video.relative_path
+                        )
                     except TranscriptionError as exc:
                         last_error = exc
                         logger.error("[%d/%d] Transcription error on attempt %d for %s: %s", i, len(to_process), attempt, video.relative_path, exc)
@@ -413,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
                     err_msg = str(last_error or "Unknown failure")
                     logger.error("[%d/%d] FAILED after %d attempts: %s -> %s", i, len(to_process), max_retries, video.relative_path, err_msg)
                     db.mark_failed(video, err_msg)
+                    failed_files.append((video.relative_path, err_msg))
                     print(f"  [FAILED] {video.relative_path} -> {err_msg}")
 
         completed_records = db.completed_records()
@@ -441,6 +662,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Model:             {tconfig.model}")
     print(f"\nOutput folder:     {output_root}")
     print(f"Master transcript: {master_path}")
+    if failed_files:
+        print("\nFailed files (re-run the same command to retry them):")
+        for rel, reason in failed_files[:20]:
+            print(f"  - {rel}: {reason}")
+        if len(failed_files) > 20:
+            print(f"  ... and {len(failed_files) - 20} more (see the log file)")
     print("=" * 60 + "\n")
 
     return 1 if failed else 0

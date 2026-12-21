@@ -161,10 +161,12 @@ export default function TranscriptStudio({ transcripts, lang }) {
   };
 
   const currentSegmentsList = isEditing ? editedSegments : (transcriptData?.segments || []);
-  const filteredSegments = currentSegmentsList.filter(seg => {
-    if (!searchQuery.trim()) return true;
-    return seg.text.toLowerCase().includes(searchQuery.toLowerCase());
-  });
+  const filteredSegments = currentSegmentsList
+    .map((seg, origIdx) => ({ seg, origIdx }))
+    .filter(({ seg }) => {
+      if (!searchQuery.trim()) return true;
+      return seg.text.toLowerCase().includes(searchQuery.toLowerCase());
+    });
 
   // Highlight search keywords
   const renderHighlightedText = (text) => {
@@ -309,6 +311,22 @@ export default function TranscriptStudio({ transcripts, lang }) {
                 <span className="hidden sm:inline">{isAr ? 'استبدال' : 'Replace'}</span>
               </button>
 
+              {/* Cancel Edit Mode */}
+              {isEditing && (
+                <button
+                  onClick={() => {
+                    setEditedSegments(transcriptData?.segments || []);
+                    setIsEditing(false);
+                    setReplaceCount(null);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-dark-950 hover:bg-slate-800 text-slate-300 border border-slate-800 text-xs transition-colors"
+                  title={isAr ? 'إلغاء التعديلات' : 'Discard Edits'}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{isAr ? 'إلغاء' : 'Cancel'}</span>
+                </button>
+              )}
+
               {/* Toggle Inline Edit Mode */}
               <button
                 onClick={() => {
@@ -359,7 +377,7 @@ export default function TranscriptStudio({ transcripts, lang }) {
                   <ChevronDown className="w-3 h-3 ml-0.5 opacity-70" />
                 </button>
                 {isExportOpen && (
-                  <div className="absolute right-0 top-full mt-1 w-48 workbench-panel rounded-xl border border-slate-700 py-1.5 shadow-2xl z-50 animate-fadeIn">
+                  <div className="absolute ltr:right-0 rtl:left-0 top-full mt-1 w-52 workbench-panel rounded-xl border border-slate-700 py-1.5 shadow-2xl z-50 animate-fadeIn">
                     <button onClick={() => handleDownload('srt')} className="w-full text-right px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 flex items-center justify-between">
                       <span>{isAr ? 'ترجمة قياسية (SRT)' : 'Subtitles (SRT)'}</span>
                       <span className="font-mono text-cyan-400 text-[10px]">SRT</span>
@@ -479,11 +497,11 @@ export default function TranscriptStudio({ transcripts, lang }) {
                 {/* Segments Stream */}
                 {filteredSegments.length > 0 ? (
                   <div className="space-y-1.5">
-                    {filteredSegments.map((seg, idx) => {
+                    {filteredSegments.map(({ seg, origIdx }) => {
                       const isActive = currentTime >= seg.start && currentTime <= seg.end;
                       return (
                         <div
-                          key={idx}
+                          key={origIdx}
                           ref={isActive ? activeSegmentRef : null}
                           className={`p-2.5 rounded-lg border transition-all flex flex-col sm:flex-row sm:items-start gap-2.5 group ${
                             isActive
@@ -506,7 +524,7 @@ export default function TranscriptStudio({ transcripts, lang }) {
                             <textarea
                               rows={2}
                               value={seg.text}
-                              onChange={(e) => handleSegmentTextChange(idx, e.target.value)}
+                              onChange={(e) => handleSegmentTextChange(origIdx, e.target.value)}
                               className="flex-1 w-full bg-dark-950 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-blue-500 font-sans"
                             />
                           ) : (

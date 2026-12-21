@@ -307,7 +307,7 @@ export default function TranscribeHub({
               onChange={(e) => setDevice(e.target.value)}
               className="w-full px-2.5 py-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-200 text-xs focus:outline-none focus:border-blue-500 transition-colors disabled:opacity-50"
             >
-              <option value="auto">Auto (CUDA GPU if available)</option>
+              <option value="auto">Auto (CUDA GPU)</option>
               <option value="cuda">CUDA GPU</option>
               <option value="cpu">CPU Only</option>
             </select>
@@ -446,19 +446,23 @@ export default function TranscribeHub({
               <table className="w-full divide-y divide-slate-800/40">
                 <thead className="sticky top-0 bg-dark-950/90 backdrop-blur-sm z-10">
                   <tr className="text-[10px] text-slate-500 uppercase">
-                    <th className="py-2 text-left w-8">#</th>
-                    <th className="py-2 text-left">{isAr ? 'اسم الملف' : 'File Name'}</th>
-                    <th className="py-2 text-right w-20">{isAr ? 'الحجم' : 'Size'}</th>
+                    <th className="py-2 text-start w-8">#</th>
+                    <th className="py-2 text-start">{isAr ? 'اسم الملف' : 'File Name'}</th>
+                    <th className="py-2 text-end w-24">
+                      {scanResult.is_url ? (isAr ? 'المدة' : 'Duration') : (isAr ? 'الحجم' : 'Size')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/30 text-slate-300">
                   {scanResult.files.map((file, idx) => (
                     <tr key={idx} className="workbench-row-hover">
-                      <td className="py-2 text-slate-500 text-[11px]">{idx + 1}</td>
-                      <td className="py-2 truncate max-w-[320px] text-slate-200" title={file.relative_path}>
+                      <td className="py-2 text-start text-slate-500 text-[11px]">{idx + 1}</td>
+                      <td className="py-2 text-start truncate max-w-[320px] text-slate-200" title={file.relative_path}>
                         {file.relative_path}
                       </td>
-                      <td className="py-2 text-right text-slate-400 text-[11px]">{file.size_mb} MB</td>
+                      <td dir="ltr" className="py-2 text-end text-slate-400 text-[11px] whitespace-nowrap">
+                        {scanResult.is_url ? (file.duration || '—') : `${file.size_mb} MB`}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -574,11 +578,12 @@ export default function TranscribeHub({
 
             <div 
               ref={logEndRef}
-              className="h-48 overflow-y-auto text-[11px] text-slate-300 space-y-0.5 p-2 rounded-lg bg-dark-950 border border-slate-800/40 select-text"
+              dir="ltr"
+              className="h-48 overflow-y-auto text-[11px] text-left text-slate-300 space-y-0.5 p-2 rounded-lg bg-dark-950 border border-slate-800/40 select-text"
             >
               {jobProgress?.logs && jobProgress.logs.length > 0 ? (
                 jobProgress.logs.map((log, idx) => (
-                  <div key={idx} className="log-line leading-tight break-all text-slate-300">
+                  <div key={idx} className="log-line leading-tight break-words text-slate-300">
                     {log}
                   </div>
                 ))

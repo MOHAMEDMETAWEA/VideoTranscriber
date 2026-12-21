@@ -543,12 +543,17 @@ def run_url_worker(url: str, config_overrides: Dict[str, Any], force: bool = Fal
             holder["t"] = t
         return holder["t"]
 
+    def on_progress(update: Dict[str, Any]) -> None:
+        with manager.lock:
+            for key, value in update.items():
+                setattr(manager, key, value)
+
     try:
         manager.active = True
-        manager.status = "running"
+        manager.status = "scanning"
         manager.source_path = url
         manager.job_start_time = time.time()
-        run_remote_source(
+        exit_code = run_remote_source(
             url=url,
             transcriber_factory=transcriber_factory,
             tconfig=tconfig,
@@ -556,10 +561,34 @@ def run_url_worker(url: str, config_overrides: Dict[str, Any], force: bool = Fal
             output_dir=_abs(raw_cfg.get("output_dir", "transcripts")),
             state_dir=_abs(raw_cfg.get("state_dir", "state")),
             work_dir=_abs(raw_cfg.get("work_dir", "work")),
+            captions_enabled=bool(raw_cfg.get("captions_enabled", True)),
+            caption_langs=str(raw_cfg.get("caption_langs", "en,ar")),
+            ocr_enabled=bool(raw_cfg.get("ocr_enabled", True)),
+            ocr_interval=float(raw_cfg.get("ocr_interval", 3.0)),
+            ocr_langs=str(raw_cfg.get("ocr_langs", "eng+ara")),
+            ocr_max_frames=int(raw_cfg.get("ocr_max_frames", 4000)),
+            ocr_min_confidence=float(raw_cfg.get("ocr_min_confidence", 45.0)),
+            max_height=int(raw_cfg.get("max_height", 480)),
+            create_txt=bool(raw_cfg.get("create_txt", True)),
+            create_srt=bool(raw_cfg.get("create_srt", True)),
+            create_vtt=bool(raw_cfg.get("create_vtt", True)),
+            create_json=bool(raw_cfg.get("create_json", True)),
             force=force,
+            should_cancel=lambda: manager.cancel_requested,
+            progress_cb=on_progress,
         )
-        manager.status = "complete"
-        manager.add_log("✅ Finished.")
+        if manager.cancel_requested:
+            manager.status = "cancelled"
+            manager.add_log("⏹ Transcription cancelled by user.")
+        elif exit_code == 0:
+            manager.status = "complete"
+            manager.total_percent = 100.0
+            manager.file_percent = 100.0
+            manager.add_log("✅ Finished.")
+        else:
+            manager.status = "error"
+            manager.error = f"Playlist finished with errors (exit code {exit_code})."
+            manager.add_log(f"⚠️ {manager.error}")
     except Exception as exc:  # surface the reason in the UI instead of a silent dead job
         manager.status = "error"
         manager.error = str(exc)

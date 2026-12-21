@@ -130,7 +130,7 @@ export default function SidebarRail({
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
               <span>{hardware?.cuda_available ? 'VRAM Memory' : 'CPU RAM'}</span>
-              <span>{hardware?.vram_gb ? `${hardware.vram_gb} GB` : `${hardware?.ram_gb || 16} GB`}</span>
+              <span dir="ltr">{hardware?.vram_gb ? `${hardware.vram_gb} GB` : `${hardware?.ram_gb || 16} GB`}</span>
             </div>
             <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
               <div className="h-full bg-blue-500 rounded-full w-[45%]"></div>
@@ -149,7 +149,7 @@ export default function SidebarRail({
               {isAr ? 'إعدادات المحرك' : 'Engine Settings'}
             </span>
           </div>
-          <span className="kbd-badge">Ctrl+,</span>
+          <span dir="ltr" className="kbd-badge">Ctrl+,</span>
         </button>
 
       </div>

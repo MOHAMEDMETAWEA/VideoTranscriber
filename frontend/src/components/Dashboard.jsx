@@ -72,7 +72,7 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
             <span className="text-xs font-medium uppercase tracking-wider">{isAr ? 'الذاكرة المتوفرة' : 'Memory / VRAM'}</span>
             <HardDrive className="w-5 h-5 text-blue-400" />
           </div>
-          <div className="text-xl font-bold text-white">
+          <div className="text-xl font-bold text-white" dir="ltr">
             {hardware?.vram_gb ? `${hardware.vram_gb} GB VRAM` : (hardware?.ram_gb ? `${hardware.ram_gb} GB RAM` : 'N/A')}
           </div>
           <p className="text-xs text-slate-400 mt-1">
@@ -100,7 +100,7 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
           </div>
           <div className="text-xl font-bold text-emerald-400 flex items-center gap-1.5">
             <CheckCircle2 className="w-5 h-5" />
-            <span>100% Local</span>
+            <span dir="ltr">100% Local</span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
             {isAr ? 'قاعدة بيانات SQLite تحفظ التقدم دائماً' : 'Zero data leakage, SQLite WAL state'}
@@ -118,23 +118,23 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
               <Cpu className="w-5 h-5 text-cyan-400" />
               <h2 className="text-base font-bold text-white">{isAr ? 'مواصفات عتاد الجهاز المكتشفة' : 'Hardware Specifications'}</h2>
             </div>
-            <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-mono">
-              CUDA: {hardware?.cuda_version || 'N/A'}
+            <span dir="ltr" className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-mono">
+              {hardware?.cuda_version ? (hardware.cuda_version.toString().toUpperCase().startsWith('CUDA') ? hardware.cuda_version : `CUDA: ${hardware.cuda_version}`) : 'CUDA: N/A'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
             <div className="p-3 rounded-lg bg-dark-900/60 border border-slate-800/60">
               <span className="text-xs text-slate-400 block mb-1">{isAr ? 'اسم كرت الشاشة' : 'GPU Model'}</span>
-              <span className="font-semibold text-slate-200">{hardware?.device_name || 'CPU only'}</span>
+              <span dir="ltr" className="font-semibold text-slate-200 inline-block">{hardware?.device_name || 'CPU only'}</span>
             </div>
             <div className="p-3 rounded-lg bg-dark-900/60 border border-slate-800/60">
               <span className="text-xs text-slate-400 block mb-1">{isAr ? 'أنوية المعالج' : 'CPU Cores'}</span>
-              <span className="font-semibold text-slate-200">{hardware?.cpu_count || 4} Threads</span>
+              <span dir="ltr" className="font-semibold text-slate-200 inline-block">{hardware?.cpu_count || 4} Threads</span>
             </div>
             <div className="p-3 rounded-lg bg-dark-900/60 border border-slate-800/60">
               <span className="text-xs text-slate-400 block mb-1">{isAr ? 'ذاكرة RAM النظام' : 'System RAM'}</span>
-              <span className="font-semibold text-slate-200">{hardware?.ram_gb ? `${hardware.ram_gb} GB` : 'Available'}</span>
+              <span dir="ltr" className="font-semibold text-slate-200 inline-block">{hardware?.ram_gb ? `${hardware.ram_gb} GB` : 'Available'}</span>
             </div>
             <div className="p-3 rounded-lg bg-dark-900/60 border border-slate-800/60">
               <span className="text-xs text-slate-400 block mb-1">{isAr ? 'دقة الحساب المفضلة' : 'Optimal Precision'}</span>
@@ -218,7 +218,7 @@ export default function Dashboard({ hardware, stats, transcripts, lang, onStartN
                       {t.has_master && (
                         <span className="text-emerald-400 font-medium">✓ Master Transcript</span>
                       )}
-                      <span>{t.modified}</span>
+                      <span dir="ltr">{t.modified}</span>
                     </div>
                   </div>
                 </div>

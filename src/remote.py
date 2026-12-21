@@ -113,8 +113,12 @@ def run_remote_source(
     create_srt: bool = True,
     create_vtt: bool = True,
     create_json: bool = True,
+    should_cancel=None,
+    progress_cb=None,
 ) -> int:
     logger = get_logger()
+    if progress_cb:
+        progress_cb({"status": "scanning"})
     source = probe_source(url, limit=playlist_limit, cookies=cookies)
     if not source.entries:
         logger.error("No videos found at %s", url)
@@ -126,6 +130,13 @@ def run_remote_source(
         format_duration_human(source.total_duration),
         "playlist" if source.is_playlist else "single video",
     )
+    if progress_cb:
+        progress_cb({
+            "status": "transcribing",
+            "total_files": len(source.entries),
+            "files_completed": 0,
+            "total_percent": 0.0,
+        })
 
     out_root = output_root_for_remote(source, output_dir)
     db_path = state_db_for_remote(source, state_dir)
@@ -145,12 +156,19 @@ def run_remote_source(
         if not effective_ocr_langs:
             logger.error("No usable OCR language installed; disabling on-screen text for this run.")
             ocr_enabled = False
+        else:
+            logger.info("On-screen text (OCR) enabled with languages: %s", effective_ocr_langs)
 
     processed = skipped = failed = 0
     failures: list[tuple[str, str]] = []
+    total_entries = len(source.entries)
 
     with open_state_db(db_path) as db:
         for entry in source.entries:
+            if should_cancel and should_cancel():
+                logger.info("Remote run cancelled by user.")
+                break
+
             rel = relative_path_for(entry, source.title)
             video = VideoFile(
                 absolute_path=work_dir / entry.video_id,
@@ -166,13 +184,26 @@ def run_remote_source(
                 if record is not None and record.status == ProcessingStatus.COMPLETE:
                     skipped += 1
                     logger.info("Skip (already complete): %s", rel)
+                    if progress_cb:
+                        done = processed + skipped
+                        progress_cb({
+                            "files_completed": done,
+                            "total_percent": round(100.0 * done / total_entries, 1),
+                        })
                     continue
 
             if dry_run:
                 print(f"  [WOULD PROCESS] {entry.index:03d}. {entry.title} ({format_duration_human(entry.duration or 0)})")
                 continue
 
-            logger.info("[%d/%d] %s", entry.index, len(source.entries), entry.title)
+            logger.info("[%d/%d] %s", entry.index, total_entries, entry.title)
+            if progress_cb:
+                progress_cb({
+                    "status": "transcribing",
+                    "file_index": entry.index,
+                    "current_file": rel,
+                    "file_percent": 0.0,
+                })
             db.mark_in_progress(video, "captions" if captions_enabled else "whisper", "n/a", "n/a")
             try:
                 result = _process_entry(
@@ -209,22 +240,30 @@ def run_remote_source(
                     output_vtt=str(written.get("vtt")) if "vtt" in written else None,
                 )
                 processed += 1
-                print(
-                    f"  [OK] {entry.index:03d}. {entry.title[:70]} - "
-                    f"{len(result.segments)} spoken line(s), {len(result.on_screen)} screen block(s), "
-                    f"source={result.transcript_source}"
+                if progress_cb:
+                    done = processed + skipped
+                    progress_cb({
+                        "files_completed": done,
+                        "file_percent": 100.0,
+                        "total_percent": round(100.0 * done / total_entries, 1),
+                    })
+                logger.info(
+                    "  [OK] %03d. %s - %d spoken line(s), %d screen block(s), source=%s",
+                    entry.index, entry.title[:70],
+                    len(result.segments), len(result.on_screen),
+                    result.transcript_source,
                 )
             except (YouTubeError, OCRError) as exc:
                 failed += 1
                 failures.append((rel, str(exc)))
                 db.mark_failed(video, str(exc))
-                print(f"  [FAILED] {entry.index:03d}. {entry.title[:70]} - {exc}")
+                logger.error("  [FAILED] %03d. %s - %s", entry.index, entry.title[:70], exc)
             except Exception as exc:  # keep one bad video from killing the run
                 failed += 1
                 failures.append((rel, repr(exc)))
                 db.mark_failed(video, repr(exc))
                 logger.exception("Unexpected failure on %s", rel)
-                print(f"  [FAILED] {entry.index:03d}. {entry.title[:70]} - {exc!r}")
+                logger.error("  [FAILED] %03d. %s - %r", entry.index, entry.title[:70], exc)
 
         if dry_run:
             return 0
@@ -289,8 +328,18 @@ def _process_entry(
     if caption_path is not None:
         result = transcribe_from_captions(entry, caption_path, video)
     else:
+        if media_path is None:
+            raise YouTubeError(f"No captions or downloaded media available for {entry.title}")
+        stat = media_path.stat()
+        media_video = VideoFile(
+            absolute_path=media_path,
+            relative_path=video.relative_path,
+            size_bytes=stat.st_size,
+            mtime=stat.st_mtime,
+        )
         transcriber = transcriber_factory()
-        result = transcriber.transcribe(video)
+        result = transcriber.transcribe(media_video)
+        result.video = video
         result.transcript_source = "whisper-local"
         result.source_url = entry.url
 
